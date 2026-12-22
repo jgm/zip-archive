@@ -250,14 +250,13 @@ deleteEntryFromArchive :: FilePath -> Archive -> Archive
 deleteEntryFromArchive path archive =
   let path' = normalizePath path
   in  archive { zEntries = [e | e <- zEntries archive
-                           , normalizePath (eRelativePath e) /= path'] }
+                           , not (path' `isPathOf` e)] }
 
 -- | Returns Just the zip entry with the specified path, or Nothing.
 findEntryByPath :: FilePath -> Archive -> Maybe Entry
 findEntryByPath path archive =
   let path' = normalizePath path
-  in  find (\e -> path' == normalizePath (eRelativePath e))
-           (zEntries archive)
+  in  find (path' `isPathOf`) (zEntries archive)
 
 -- | Returns uncompressed contents of zip entry.
 fromEntry :: Entry -> B.ByteString
@@ -606,6 +605,30 @@ normalizePath path =
       -- note: some versions of filepath return ["."] if no dir
       dirParts = filter (/=".") $ splitDirectories dir'
   in  intercalate "/" (dirParts ++ [fn])
+
+-- Does the entry have this path, which must be normalized?  This is
+-- tested for each entry when looking for one, so we avoid normalizing
+-- the entry's path if we can.
+isPathOf :: String -> Entry -> Bool
+isPathOf path e
+  | isNormalized epath = path == epath
+  | otherwise          = path == normalizePath epath
+ where
+  epath = eRelativePath e
+
+-- A quick check for paths that normalizePath leaves unchanged. It may
+-- be False for some of these, but is never True for other paths.
+isNormalized :: FilePath -> Bool
+isNormalized = component
+ where
+  component ('/':_)     = False
+  component ('.':'/':_) = False
+  component cs          = rest cs
+  rest []       = True
+  rest ('/':cs) = component cs
+  rest ('\\':_) = False
+  rest (':':_)  = False
+  rest (_:cs)   = rest cs
 
 -- | Uncompress a lazy bytestring.
 compressData :: CompressionMethod -> B.ByteString -> B.ByteString
